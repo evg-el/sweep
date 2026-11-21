@@ -1,0 +1,4 @@
+/dist/
+/sweep
+*.exe
+coverage.out

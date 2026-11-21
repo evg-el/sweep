@@ -1,0 +1,42 @@
+name: ci
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      # TODO(M5): pin actions by commit SHA and add Dependabot, as SPEC.md requires.
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - run: go vet ./...
+      - uses: golangci/golangci-lint-action@v8
+      - run: go test -race -coverprofile=coverage.out ./...
+      - name: Safety layer must stay at 100% coverage
+        shell: bash
+        run: |
+          go test -coverprofile=safety.out ./internal/safety/
+          go tool cover -func=safety.out | tail -1 | grep -q '100.0%' || { go tool cover -func=safety.out; exit 1; }
+      - run: go build -o dist/ ./cmd/sweep
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - run: go install golang.org/x/vuln/cmd/govulncheck@latest && GOOS=darwin govulncheck ./... && GOOS=windows govulncheck ./...
+      - uses: aquasecurity/trivy-action@0.33.1
+        with:
+          scan-type: fs
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          exit-code: "1"
