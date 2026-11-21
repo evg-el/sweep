@@ -30,12 +30,16 @@ func (r *Result) skip(path string, err error) {
 }
 
 // Files walks root without following links. Every entry that keep accepts is counted and,
-// with apply, removed after passing gate.Check. A refused path aborts the walk with safety.ErrRefused.
-func Files(category, root string, gate safety.Gate, keep func(string, fs.DirEntry) bool, apply bool, log *audit.Log) (Result, error) {
+// with apply, passed to remove (os.Remove if nil) after gate.Check. A refused path aborts the walk with safety.ErrRefused.
+func Files(category, root string, gate safety.Gate, keep func(string, fs.DirEntry) bool, remove func(string) error, apply bool, log *audit.Log) (Result, error) {
+	if remove == nil {
+		remove = os.Remove
+	}
 	var res Result
 	if err := gate.CheckRoot(root); err != nil {
 		return res, err
 	}
+	gate = gate.Prepare()
 	var dirs []string
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -48,7 +52,14 @@ func Files(category, root string, gate safety.Gate, keep func(string, fs.DirEntr
 			}
 			return nil
 		}
-		if path == root || (keep != nil && !keep(path, d)) {
+		if path == root {
+			return nil
+		}
+		if d.IsDir() && safety.Protected(d.Name()) {
+			res.skip(path, errors.New("protected folder, left untouched"))
+			return filepath.SkipDir
+		}
+		if keep != nil && !keep(path, d) {
 			return nil
 		}
 		if err := gate.Check(path); err != nil {
@@ -66,7 +77,7 @@ func Files(category, root string, gate safety.Gate, keep func(string, fs.DirEntr
 		}
 		size := info.Size()
 		if apply {
-			if err := os.Remove(path); err != nil {
+			if err := remove(path); err != nil {
 				res.skip(path, err)
 				log.Write(audit.Record{Category: category, Path: path, Bytes: size, Action: "delete", Result: "skipped", Error: err.Error()})
 				return nil

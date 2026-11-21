@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -24,5 +25,15 @@ func TestPlatform(t *testing.T) {
 	t.Setenv("USERPROFILE", "")
 	if inHome("x") != "" {
 		t.Fatal("inHome must be empty without a home")
+	}
+}
+
+func TestRunning(t *testing.T) {
+	if Running([]string{"definitely-not-a-process-xyz"}) {
+		t.Fatal("phantom process")
+	}
+	self := filepath.Base(os.Args[0])
+	if !Running([]string{"definitely-not-a-process-xyz", self}) {
+		t.Skipf("could not see own process %q (process names may be truncated)", self)
 	}
 }

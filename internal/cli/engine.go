@@ -3,6 +3,8 @@ package cli
 import (
 	"errors"
 	"io/fs"
+	"os"
+	"strings"
 
 	"sweep/internal/audit"
 	"sweep/internal/category"
@@ -34,11 +36,13 @@ type engine struct {
 	deny, except []string
 	elevated     bool
 	log          *audit.Log
+	running      func(names []string) bool // nil means nothing is running
+	trash        func(path string) error
 }
 
 func newEngine(log *audit.Log) engine {
 	d, e := platform.Deny()
-	return engine{deny: d, except: e, elevated: platform.Elevated(), log: log}
+	return engine{deny: d, except: e, elevated: platform.Elevated(), log: log, running: platform.Running, trash: platform.Trash}
 }
 
 // run measures c and, with apply, cleans it. The error is non-nil only for a safety refusal.
@@ -47,14 +51,12 @@ func (en engine) run(c category.Category, apply bool) (e Entry, err error) {
 		ID: c.ID, Group: c.Group, Title: c.Title, Description: c.Description, Level: string(c.Level),
 		RequiresAdmin: c.RequiresAdmin, Paths: []string{}, Method: c.Method(), Notes: append([]string{}, c.Notes...),
 	}
-	if c.Roots != nil {
-		e.Paths = c.Roots()
-	}
+	requested := apply // a clean reports freed_bytes even when nothing could be freed
 	apply = apply && c.Level != category.Report
 	var freed int64
 	var skipped int
 	defer func() {
-		if apply {
+		if requested {
 			e.FreedBytes, e.SkippedItems = &freed, &skipped
 		}
 	}()
@@ -63,10 +65,27 @@ func (en engine) run(c category.Category, apply bool) (e Entry, err error) {
 		e.Status = "requires_admin"
 		return e, nil
 	}
+	// Checked before Roots: tool categories ask the tool where its cache is.
+	if c.Tool != nil && !exec.HasTool(c.Tool) {
+		e.Status = "not_found"
+		return e, nil
+	}
+	blocked := len(c.Running) > 0 && en.running != nil && en.running(c.Running)
+	if blocked {
+		apply = false
+	}
 
 	if c.Custom != nil {
 		b, n, err := c.Custom.Measure()
-		if err != nil {
+		switch {
+		case errors.Is(err, exec.ErrToolMissing):
+			e.Status = "not_found"
+			return e, nil
+		case errors.Is(err, category.ErrBlocked):
+			e.Status = "blocked"
+			e.Notes = append(e.Notes, strings.TrimPrefix(err.Error(), category.ErrBlocked.Error()+"\n"))
+			return e, nil
+		case err != nil:
 			return fail(e, err), nil
 		}
 		e.Bytes, e.Items = b, n
@@ -81,18 +100,23 @@ func (en engine) run(c category.Category, apply bool) (e Entry, err error) {
 		return status(e), nil
 	}
 
-	if c.Tool != nil && !exec.HasTool(c.Tool) {
-		e.Status = "not_found"
-		e.Notes = append(e.Notes, c.Tool[0]+" is not installed")
-		return e, nil
+	if c.Roots != nil {
+		e.Paths = c.Roots()
 	}
-
 	// Files are deleted directly only for file-based categories; tool categories are measured, then the tool cleans.
 	walkApply := apply && c.Tool == nil
+	remove := os.Remove
+	if c.ToTrash {
+		// Never fall back to a permanent delete for user files.
+		remove = func(string) error { return errors.New("no Trash available") }
+		if en.trash != nil {
+			remove = en.trash
+		}
+	}
 	gate := safety.Gate{Roots: e.Paths, Deny: en.deny, Except: en.except}
 	found := 0
 	for _, root := range e.Paths {
-		r, err := exec.Files(c.ID, root, gate, c.Filter, walkApply, en.log)
+		r, err := exec.Files(c.ID, root, gate, c.Filter, remove, walkApply, en.log)
 		switch {
 		case errors.Is(err, safety.ErrRefused):
 			return fail(e, err), err
@@ -118,6 +142,10 @@ func (en engine) run(c category.Category, apply bool) (e Entry, err error) {
 	if found == 0 {
 		e.Status = "not_found"
 		return e, nil
+	}
+	if blocked {
+		e.Status = "blocked"
+		e.Notes = append(e.Notes, "Quit "+strings.Join(c.Running, " / ")+" first; its cache is in use.")
 	}
 	if e.Status == "blocked" {
 		return e, nil

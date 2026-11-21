@@ -434,7 +434,7 @@ Build the safety layer first, then add categories on top of it; each milestone e
 1. **M1 — Skeleton and safety core.** Repo layout, cobra commands, category registry, `internal/safety` (allowlist, denylist, reparse-point check, age filter), audit log, CI. Categories: `user-temp`, `recycle-bin` (Windows) / `trash` (macOS), `npm-cache`. macOS is the primary platform for M1; Windows code compiles and passes unit tests in CI.
    - `scan --json` and `clean --ids …` (dry run and `--apply`) work for the three categories.
    - Safety unit tests at 100% coverage; junction integration test passes.
-2. **M2 — User-level categories.** All browser and developer categories, `crash-dumps` (user part), `thumbcache`, `old-installers` with Recycle Bin.
+2. **M2 — User-level categories.** All browser and developer categories, `crash-dumps` (user part), `thumbcache`, `old-installers` with Recycle Bin. macOS: browser caches (Chrome, Brave, Edge, Arc, Firefox), `user-caches`, `user-logs`, `crash-reports`, Xcode and Simulator caches, `homebrew`, `cocoapods`, `old-installers` to Trash via Finder. `node-modules` moves to M3 because it needs project roots from `config.toml`.
    - Browser categories return `blocked` while the browser runs.
    - Missing tools return `not_found`, not an error.
 3. **M3 — Admin categories, ****`top`****, config.** `win-temp`, `wer-reports`, `delivery-opt`, `wu-download`, `component-store`, all `report` categories, `top`, `config.toml`.

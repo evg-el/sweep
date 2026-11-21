@@ -18,6 +18,36 @@ type Gate struct {
 	Roots  []string // a target must be strictly inside one of these
 	Deny   []string // a target that is, or is inside, one of these is refused...
 	Except []string // ...unless a longer Except entry also contains it
+
+	prepared bool // entries already normalized by Prepare
+}
+
+// Prepare normalizes every entry once; use it before checking many paths.
+func (g Gate) Prepare() Gate {
+	n := func(list []string) []string {
+		out := make([]string, 0, len(list))
+		for _, e := range list {
+			if v, err := norm(e); err == nil {
+				out = append(out, v)
+			}
+		}
+		return out
+	}
+	return Gate{Roots: n(g.Roots), Deny: n(g.Deny), Except: n(g.Except), prepared: true}
+}
+
+func (g Gate) entry(e string) (string, bool) {
+	if g.prepared {
+		return e, true
+	}
+	v, err := norm(e)
+	return v, err == nil
+}
+
+// Protected reports a folder name that is never entered or deleted, wherever it appears.
+func Protected(name string) bool {
+	name = strings.ToLower(name)
+	return name == ".git" || strings.HasSuffix(name, ".photoslibrary")
 }
 
 const sep = string(filepath.Separator)
@@ -42,10 +72,10 @@ func within(p, base string) bool {
 }
 
 // longest returns the length of the longest entry that contains p, or -1.
-func longest(p string, list []string) int {
+func (g Gate) longest(p string, list []string) int {
 	best := -1
 	for _, e := range list {
-		if n, err := norm(e); err == nil && within(p, n) && len(n) > best {
+		if n, ok := g.entry(e); ok && within(p, n) && len(n) > best {
 			best = len(n)
 		}
 	}
@@ -57,11 +87,11 @@ func (g Gate) denied(p string) error {
 		return fmt.Errorf("%w: volume root: %s", ErrRefused, p)
 	}
 	for _, part := range strings.Split(p, sep) {
-		if part == ".git" || strings.HasSuffix(part, ".photoslibrary") {
+		if Protected(part) {
 			return fmt.Errorf("%w: protected folder %q in %s", ErrRefused, part, p)
 		}
 	}
-	if longest(p, g.Deny) > longest(p, g.Except) {
+	if g.longest(p, g.Deny) > g.longest(p, g.Except) {
 		return fmt.Errorf("%w: denylisted: %s", ErrRefused, p)
 	}
 	return nil
@@ -75,7 +105,7 @@ func (g Gate) Check(target string) error {
 	}
 	inRoot := false
 	for _, r := range g.Roots {
-		if rn, err := norm(r); err == nil && t != rn && within(t, rn) {
+		if rn, ok := g.entry(r); ok && t != rn && within(t, rn) {
 			inRoot = true
 			break
 		}

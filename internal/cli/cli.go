@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
+	"sync"
 	"text/tabwriter"
 	"time"
 
@@ -132,11 +134,25 @@ func runAll(cats []category.Category, apply bool) (scanOutput, int) {
 		SchemaVersion: schemaVersion, GeneratedAt: time.Now().Format(time.RFC3339), Elevated: en.elevated,
 		Drives: platform.Drives(), Categories: []Entry{}, TopPaths: []any{}, Total: map[string]int64{"safe": 0, "review": 0},
 	}
+	// Categories are independent; measure them in parallel and keep the input order.
+	entries := make([]Entry, len(cats))
+	errs := make([]error, len(cats))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, runtime.NumCPU())
+	for i, c := range cats {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			entries[i], errs[i] = en.run(c, apply)
+		}()
+	}
+	wg.Wait()
 	code := exitOK
-	for _, c := range cats {
-		e, err := en.run(c, apply)
+	for i, e := range entries {
 		switch {
-		case err != nil:
+		case errs[i] != nil:
 			code = exitRefused
 		case e.Status == "requires_admin" && apply && code < exitAdmin:
 			code = exitAdmin
@@ -292,6 +308,9 @@ func print(w io.Writer, out scanOutput, asJSON bool) {
 	}
 	_ = tw.Flush()
 	for _, e := range out.Categories {
+		if e.Status == "not_found" || e.Status == "empty" {
+			continue
+		}
 		for _, n := range e.Notes {
 			fmt.Fprintf(w, "\n%s: %s", e.ID, n)
 		}

@@ -1,6 +1,7 @@
 package category
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -33,15 +34,15 @@ func TestBuiltinsAreComplete(t *testing.T) {
 }
 
 func TestValidate(t *testing.T) {
-	ok := Category{ID: "x-test", Group: "g", Title: "t", Description: "d", Level: Safe, Roots: paths()}
+	ok := Category{ID: "x-test", Group: "g", Title: "t", Description: "d", Level: Safe, Roots: fixed()}
 	if err := validate(ok); err != nil {
 		t.Fatal(err)
 	}
 	bad := []Category{
 		{},
-		{ID: "x", Group: "g", Title: "t", Description: "d", Level: "maybe", Roots: paths()},
+		{ID: "x", Group: "g", Title: "t", Description: "d", Level: "maybe", Roots: fixed()},
 		{ID: "x", Group: "g", Title: "t", Description: "d", Level: Safe},
-		{ID: "user-temp", Group: "g", Title: "t", Description: "d", Level: Safe, Roots: paths()},
+		{ID: "user-temp", Group: "g", Title: "t", Description: "d", Level: Safe, Roots: fixed()},
 	}
 	for _, c := range bad {
 		if validate(c) == nil {
@@ -78,11 +79,52 @@ func TestOlderThanAndPaths(t *testing.T) {
 	if !olderThan(day, now.Add(25*time.Hour), regularOrDir)(f, entries[0]) {
 		t.Error("old file rejected")
 	}
-	if got := paths("", "relative", dir)(); len(got) != 1 || got[0] != dir {
-		t.Errorf("paths kept invalid roots: %v", got)
+	if got := valid("", "relative", dir); len(got) != 1 || got[0] != dir {
+		t.Errorf("valid kept invalid roots: %v", got)
 	}
-	t.Setenv("npm_config_cache", dir)
-	if npmCacheDir("def") != filepath.Join(dir, "_cacache") {
-		t.Error("npm_config_cache ignored")
+	t.Setenv("SWEEP_TEST_DIR", dir)
+	if envOr("SWEEP_TEST_DIR", "def", "x") != filepath.Join(dir, "x") || envOr("SWEEP_TEST_UNSET", "def") != "def" {
+		t.Error("envOr")
+	}
+}
+
+func TestHelpers(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{"a.dmg", "b.TXT", "sub/c.dmg"} {
+		p := filepath.Join(dir, n)
+		_ = os.MkdirAll(filepath.Dir(p), 0o700)
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep := topLevelOnly(dir, hasExt(".dmg"))
+	got := map[string]bool{}
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, _ error) error {
+		if p != dir && keep(p, d) {
+			got[filepath.Base(p)] = true
+		}
+		return nil
+	})
+	if len(got) != 1 || !got["a.dmg"] {
+		t.Errorf("topLevelOnly(hasExt) kept %v", got)
+	}
+	if g := globDirs(filepath.Join(dir, "*", "c.dmg")); len(g) != 1 {
+		t.Errorf("globDirs %v", g)
+	}
+	if toolDir("definitely-not-a-tool-xyz") != "" || firstTool("definitely-not-a-tool-xyz", "go") != "go" ||
+		firstTool("definitely-not-a-tool-xyz") != "definitely-not-a-tool-xyz" {
+		t.Error("tool helpers")
+	}
+	if d := toolDir("go", "env", "GOROOT"); !filepath.IsAbs(d) {
+		t.Errorf("toolDir(go env GOROOT) = %q", d)
+	}
+}
+
+func TestParseDockerSize(t *testing.T) {
+	cases := map[string]int64{"1.5GB (40%)": 1_500_000_000, "512kB": 512_000, "0B": 0, "3MB": 3_000_000, "2TB": 2e12, "x": 0, "abcGB": 0}
+	for in, want := range cases {
+		if got := parseDockerSize(in); got != want {
+			t.Errorf("parseDockerSize(%q)=%d want %d", in, got, want)
+		}
 	}
 }

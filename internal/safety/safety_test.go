@@ -101,3 +101,33 @@ func TestOldEnough(t *testing.T) {
 		t.Error("zero age always passes")
 	}
 }
+
+func TestPreparedGateMatchesRaw(t *testing.T) {
+	raw := Gate{
+		Roots:  []string{abs("home", "u", "Cache"), "relative"},
+		Deny:   []string{abs("home", "u", "Cache", "keep")},
+		Except: []string{abs("home", "u", "Cache", "keep", "ok")},
+	}
+	prep := raw.Prepare()
+	if len(prep.Roots) != 1 {
+		t.Fatalf("relative root survived Prepare: %v", prep.Roots)
+	}
+	for _, p := range []string{
+		abs("home", "u", "Cache", "a"),
+		abs("home", "u", "Cache", "keep", "x"),
+		abs("home", "u", "Cache", "keep", "ok", "y"),
+		abs("other"),
+	} {
+		if (raw.Check(p) == nil) != (prep.Check(p) == nil) {
+			t.Errorf("%s: raw=%v prepared=%v", p, raw.Check(p), prep.Check(p))
+		}
+	}
+}
+
+func TestProtected(t *testing.T) {
+	for name, want := range map[string]bool{".git": true, ".GIT": true, "Photos Library.photoslibrary": true, "git": false, "cache": false} {
+		if Protected(name) != want {
+			t.Errorf("Protected(%q) != %v", name, want)
+		}
+	}
+}

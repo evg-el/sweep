@@ -54,7 +54,7 @@ func treeHash(t *testing.T, dir string) string {
 func TestApplyRemovesCacheButNeverFollowsLinks(t *testing.T) {
 	root, docs := fakeProfile(t)
 	gate := safety.Gate{Roots: []string{root}, Deny: []string{docs}}
-	res, err := Files("test", root, gate, nil, true, nil)
+	res, err := Files("test", root, gate, nil, nil, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestDryRunLeavesFilesystemIdentical(t *testing.T) {
 	root, _ := fakeProfile(t)
 	parent := filepath.Dir(root)
 	before := treeHash(t, parent)
-	res, err := Files("test", root, safety.Gate{Roots: []string{root}}, nil, false, nil)
+	res, err := Files("test", root, safety.Gate{Roots: []string{root}}, nil, nil, false, nil)
 	if err != nil || res.Items != 3 || res.Bytes == 0 {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
@@ -89,7 +89,7 @@ func TestDryRunLeavesFilesystemIdentical(t *testing.T) {
 func TestFilterKeepsRejectedFiles(t *testing.T) {
 	root, _ := fakeProfile(t)
 	keep := func(p string, d fs.DirEntry) bool { return filepath.Base(p) == "b.bin" || d.IsDir() }
-	res, err := Files("test", root, safety.Gate{Roots: []string{root}}, keep, true, nil)
+	res, err := Files("test", root, safety.Gate{Roots: []string{root}}, keep, nil, true, nil)
 	if err != nil || res.Items != 1 {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
@@ -101,14 +101,14 @@ func TestFilterKeepsRejectedFiles(t *testing.T) {
 func TestDeniedPathAbortsWithRefusal(t *testing.T) {
 	root, _ := fakeProfile(t)
 	gate := safety.Gate{Roots: []string{root}, Deny: []string{filepath.Join(root, "sub")}}
-	_, err := Files("test", root, gate, nil, true, nil)
+	_, err := Files("test", root, gate, nil, nil, true, nil)
 	if !errors.Is(err, safety.ErrRefused) {
 		t.Fatalf("want refusal, got %v", err)
 	}
 }
 
 func TestMissingRoot(t *testing.T) {
-	_, err := Files("test", filepath.Join(t.TempDir(), "nope"), safety.Gate{}, nil, false, nil)
+	_, err := Files("test", filepath.Join(t.TempDir(), "nope"), safety.Gate{}, nil, nil, false, nil)
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("got %v", err)
 	}
@@ -126,7 +126,7 @@ func TestUndeletableFileIsSkippedAndCounted(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
-	res, err := Files("test", root, safety.Gate{Roots: []string{root}}, nil, true, nil)
+	res, err := Files("test", root, safety.Gate{Roots: []string{root}}, nil, nil, true, nil)
 	if err != nil || res.Items != 1 || res.Skipped != 1 || len(res.Errors) != 1 {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
@@ -144,5 +144,32 @@ func TestTool(t *testing.T) {
 	}
 	if out, err := Tool([]string{"go", "version"}); err != nil || out == "" {
 		t.Fatal(out, err)
+	}
+}
+
+func TestProtectedFolderIsSkippedNotFatal(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "cache")
+	write(t, filepath.Join(root, "src", ".git", "HEAD"), "ref")
+	write(t, filepath.Join(root, "ok.bin"), "o")
+	res, err := Files("test", root, safety.Gate{Roots: []string{root}}, nil, nil, true, nil)
+	if err != nil || res.Items != 1 || res.Skipped != 1 {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "src", ".git", "HEAD")); err != nil {
+		t.Fatal(".git was touched")
+	}
+}
+
+func TestCustomRemoveIsUsed(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "dl")
+	write(t, filepath.Join(root, "a.dmg"), "x")
+	var moved []string
+	trash := func(p string) error { moved = append(moved, p); return nil }
+	res, err := Files("test", root, safety.Gate{Roots: []string{root}}, nil, trash, true, nil)
+	if err != nil || res.Items != 1 || len(moved) != 1 {
+		t.Fatalf("res=%+v moved=%v err=%v", res, moved, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "a.dmg")); err != nil {
+		t.Fatal("os.Remove used instead of the trash hook")
 	}
 }

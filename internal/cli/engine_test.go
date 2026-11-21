@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"sweep/internal/category"
+	"sweep/internal/exec"
 	"sweep/internal/safety"
 )
 
@@ -62,7 +63,7 @@ func TestEngineStatuses(t *testing.T) {
 	}
 	report := fakeCat(t.TempDir())
 	report.Level = category.Report
-	if e, _ := en.run(report, true); e.FreedBytes != nil {
+	if e, _ := en.run(report, true); *e.FreedBytes != 0 {
 		t.Error("report category must never be cleaned")
 	}
 }
@@ -73,5 +74,58 @@ func TestEngineRefusesDeniedRoot(t *testing.T) {
 	e, err := en.run(fakeCat(root), true)
 	if !errors.Is(err, safety.ErrRefused) || e.Status != "error" {
 		t.Fatalf("%+v %v", e, err)
+	}
+}
+
+func TestEngineBlocksWhileAppRuns(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "f"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := fakeCat(root)
+	c.Running = []string{"Browser"}
+	en := engine{running: func([]string) bool { return true }}
+	e, _ := en.run(c, true)
+	if e.Status != "blocked" || *e.FreedBytes != 0 {
+		t.Fatalf("%+v", e)
+	}
+	if _, err := os.Stat(filepath.Join(root, "f")); err != nil {
+		t.Fatal("cleaned while the app was running")
+	}
+}
+
+func TestEngineTrashNeverFallsBackToDelete(t *testing.T) {
+	root := t.TempDir()
+	f := filepath.Join(root, "old.dmg")
+	if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := fakeCat(root)
+	c.ToTrash = true
+	e, _ := engine{}.run(c, true) // no trash hook available
+	if *e.SkippedItems != 1 {
+		t.Fatalf("%+v", e)
+	}
+	if _, err := os.Stat(f); err != nil {
+		t.Fatal("user file deleted without a Trash")
+	}
+	var moved string
+	e, _ = engine{trash: func(p string) error { moved = p; return nil }}.run(c, true)
+	if moved != f || *e.FreedBytes != 1 {
+		t.Fatalf("moved=%q %+v", moved, e)
+	}
+}
+
+func TestEngineCustomBlockedAndMissing(t *testing.T) {
+	c := fakeCat()
+	c.Custom = &category.Custom{Method: "x", Measure: func() (int64, int, error) {
+		return 0, 0, errors.Join(category.ErrBlocked, errors.New("Docker is not running"))
+	}}
+	if e, _ := (engine{}).run(c, false); e.Status != "blocked" || e.Notes[len(e.Notes)-1] != "Docker is not running" {
+		t.Fatalf("%+v", e)
+	}
+	c.Custom.Measure = func() (int64, int, error) { return 0, 0, exec.ErrToolMissing }
+	if e, _ := (engine{}).run(c, false); e.Status != "not_found" {
+		t.Fatalf("%+v", e)
 	}
 }

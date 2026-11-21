@@ -1,7 +1,10 @@
 package platform
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
+	"strings"
 	"syscall"
 )
 
@@ -35,3 +38,26 @@ func Drives() []Drive {
 
 // BlockedHint explains a permission error on this OS.
 const BlockedHint = "macOS privacy protection blocked access. Grant Full Disk Access to your terminal in System Settings → Privacy & Security → Full Disk Access, then restart the terminal."
+
+// Running reports whether a process with one of these exact names runs.
+func Running(names []string) bool {
+	for _, n := range names {
+		if exec.Command("pgrep", "-xq", n).Run() == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// Trash moves path to the user's Trash through Finder, so "Put Back" works.
+// The path goes in as an argument, never into the script text.
+func Trash(path string) error {
+	out, err := exec.Command("osascript",
+		"-e", "on run argv",
+		"-e", `tell application "Finder" to delete (POSIX file (item 1 of argv))`,
+		"-e", "end run", path).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("move to Trash: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
