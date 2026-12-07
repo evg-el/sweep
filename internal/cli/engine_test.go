@@ -68,9 +68,24 @@ func TestEngineStatuses(t *testing.T) {
 	}
 }
 
-func TestEngineRefusesDeniedRoot(t *testing.T) {
+func TestEngineSkipsDeniedRoot(t *testing.T) {
 	root := t.TempDir()
 	en := engine{deny: []string{root}}
+	e, err := en.run(fakeCat(root), true)
+	if err != nil || e.Status != "not_found" || len(e.Notes) == 0 {
+		t.Fatalf("%+v %v", e, err)
+	}
+}
+
+func TestEngineRefusesDeniedFileInsideRoot(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "keep"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "keep", "f"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	en := engine{deny: []string{filepath.Join(root, "keep")}}
 	e, err := en.run(fakeCat(root), true)
 	if !errors.Is(err, safety.ErrRefused) || e.Status != "error" {
 		t.Fatalf("%+v %v", e, err)
@@ -126,6 +141,35 @@ func TestEngineCustomBlockedAndMissing(t *testing.T) {
 	}
 	c.Custom.Measure = func() (int64, int, error) { return 0, 0, exec.ErrToolMissing }
 	if e, _ := (engine{}).run(c, false); e.Status != "not_found" {
+		t.Fatalf("%+v", e)
+	}
+}
+
+func TestAfterRunsEvenWhenCleaningFails(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "keep"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "keep", "f"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var calls []string
+	c := fakeCat(root)
+	c.Before = func() error { calls = append(calls, "stop"); return nil }
+	c.After = func() { calls = append(calls, "start") }
+	en := engine{deny: []string{filepath.Join(root, "keep")}} // forces a refusal mid-clean
+	if _, err := en.run(c, true); err == nil {
+		t.Fatal("expected refusal")
+	}
+	if len(calls) != 2 || calls[1] != "start" {
+		t.Fatalf("services not restarted: %v", calls)
+	}
+	calls = nil
+	if _, err := en.run(c, false); err == nil || len(calls) != 0 {
+		t.Fatalf("dry run must not stop services: %v", calls)
+	}
+	c.Before = func() error { return errors.New("cannot stop") }
+	if e, _ := en.run(c, true); e.Status != "error" {
 		t.Fatalf("%+v", e)
 	}
 }

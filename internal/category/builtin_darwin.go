@@ -3,6 +3,7 @@ package category
 import (
 	"io/fs"
 	"os"
+	osexec "os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -16,7 +17,7 @@ func userTemp(now time.Time) {
 		Description: "Temporary files apps left in your private temp folder, older than 24 hours.",
 		Level:       Safe,
 		Roots:       fixed(os.TempDir()),
-		Filter:      olderThan(day, now, regularOrDir),
+		Filter:      olderThan(tempAge, now, regularOrDir),
 	})
 }
 
@@ -86,7 +87,7 @@ func platformCategories(now time.Time) {
 		Description: "Log files of apps in ~/Library/Logs older than 7 days.",
 		Level:       Safe,
 		Roots:       fixed(logs),
-		Filter: olderThan(7*day, now, func(path string, d fs.DirEntry) bool {
+		Filter: olderThan(days(7), now, func(path string, d fs.DirEntry) bool {
 			top := topName(logs, path)
 			return top != "Sweep" && top != "DiagnosticReports" && regularOrDir(path, d)
 		}),
@@ -140,4 +141,35 @@ func platformCategories(now time.Time) {
 	})
 
 	oldInstallers(now, ".dmg", ".pkg", ".zip", ".iso")
+
+	report := func(id, title, desc string, c Category, action string) {
+		c.ID, c.Group, c.Title, c.Description, c.Level = id, "report", title, desc, Report
+		c.Notes = []string{action}
+		Register(c)
+	}
+	report("safari-cache", "Safari cache", "Safari's web cache. Protected by macOS; Sweep only measures it.",
+		Category{Roots: fixed(filepath.Join(caches, "com.apple.Safari"))},
+		"Safari → Settings → Advanced → Show features for web developers, then Develop → Empty Caches.")
+	report("docker-vm", "Docker Desktop disk", "The virtual disk that holds all Docker images, containers and volumes.",
+		Category{Custom: fileReport(fixed(home("Library", "Containers", "com.docker.docker", "Data", "vms", "0", "data", "Docker.raw")))},
+		"Clean the docker category first, then Docker Desktop → Settings → Resources → lower the disk limit, or Troubleshoot → Clean / Purge data.")
+	report("ios-backups", "iPhone and iPad backups", "Local backups made by Finder or iTunes.",
+		Category{Roots: fixed(home("Library", "Application Support", "MobileSync", "Backup"))},
+		"Finder → select the device → Manage Backups… → delete the ones you no longer need.")
+	report("tm-snapshots", "Time Machine local snapshots", "Hourly snapshots macOS keeps on the internal disk.",
+		Category{Custom: &Custom{Method: "report", Measure: localSnapshots}},
+		"macOS frees them automatically when space runs low. To free now: tmutil thinlocalsnapshots / 999999999999 4")
+}
+
+// localSnapshots counts local Time Machine snapshots; their size is not reported by macOS.
+func localSnapshots() (int64, int, error) {
+	out, err := osexec.Command("tmutil", "listlocalsnapshots", "/").Output()
+	if err != nil {
+		return 0, 0, ErrNotFound
+	}
+	n := strings.Count(string(out), "com.apple.TimeMachine.")
+	if n == 0 {
+		return 0, 0, ErrNotFound
+	}
+	return 0, n, nil
 }

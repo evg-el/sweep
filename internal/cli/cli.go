@@ -18,6 +18,7 @@ import (
 
 	"sweep/internal/audit"
 	"sweep/internal/category"
+	"sweep/internal/config"
 	"sweep/internal/platform"
 )
 
@@ -74,8 +75,16 @@ func newRoot(stdin io.Reader, stdout io.Writer) *cobra.Command {
 		Short:         "Find reclaimable disk space, explain it, and delete only what you approve",
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		PersistentPreRunE: func(*cobra.Command, []string) error {
+			c, err := config.Load(config.Path())
+			if err != nil {
+				return exitError{exitUsage, err.Error()}
+			}
+			config.Active = c
+			return nil
+		},
 	}
-	root.AddCommand(scanCmd(stdout), cleanCmd(stdin, stdout), categoriesCmd(stdout), versionCmd(stdout))
+	root.AddCommand(scanCmd(stdout), cleanCmd(stdin, stdout), topCmd(stdout), categoriesCmd(stdout), versionCmd(stdout))
 	return root
 }
 

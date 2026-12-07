@@ -8,6 +8,7 @@ import (
 
 	"sweep/internal/audit"
 	"sweep/internal/category"
+	"sweep/internal/config"
 	"sweep/internal/exec"
 	"sweep/internal/platform"
 	"sweep/internal/safety"
@@ -30,6 +31,13 @@ type Entry struct {
 	FreedBytes    *int64   `json:"freed_bytes,omitempty"`
 	SkippedItems  *int     `json:"skipped_items,omitempty"`
 	Errors        []string `json:"errors,omitempty"`
+	Breakdown     []Part   `json:"breakdown,omitempty"` // per path, when a category has several (projects, profiles)
+}
+
+// Part is the size of one path of a category.
+type Part struct {
+	Path  string `json:"path"`
+	Bytes int64  `json:"bytes"`
 }
 
 type engine struct {
@@ -42,6 +50,7 @@ type engine struct {
 
 func newEngine(log *audit.Log) engine {
 	d, e := platform.Deny()
+	d = append(d, config.Active.ExtraDeny...)
 	return engine{deny: d, except: e, elevated: platform.Elevated(), log: log, running: platform.Running, trash: platform.Trash}
 }
 
@@ -78,7 +87,7 @@ func (en engine) run(c category.Category, apply bool) (e Entry, err error) {
 	if c.Custom != nil {
 		b, n, err := c.Custom.Measure()
 		switch {
-		case errors.Is(err, exec.ErrToolMissing):
+		case errors.Is(err, exec.ErrToolMissing), errors.Is(err, category.ErrNotFound):
 			e.Status = "not_found"
 			return e, nil
 		case errors.Is(err, category.ErrBlocked):
@@ -113,11 +122,22 @@ func (en engine) run(c category.Category, apply bool) (e Entry, err error) {
 			remove = en.trash
 		}
 	}
+	if walkApply && c.Before != nil {
+		if err := c.Before(); err != nil {
+			return fail(e, err), nil
+		}
+		if c.After != nil {
+			defer c.After()
+		}
+	}
 	gate := safety.Gate{Roots: e.Paths, Deny: en.deny, Except: en.except}
 	found := 0
 	for _, root := range e.Paths {
 		r, err := exec.Files(c.ID, root, gate, c.Filter, remove, walkApply, en.log)
 		switch {
+		case errors.Is(err, exec.ErrRootProtected):
+			e.Notes = append(e.Notes, "Skipped protected location: "+root)
+			continue
 		case errors.Is(err, safety.ErrRefused):
 			return fail(e, err), err
 		case errors.Is(err, fs.ErrNotExist):
@@ -133,6 +153,9 @@ func (en engine) run(c category.Category, apply bool) (e Entry, err error) {
 		found++
 		e.Bytes += r.Bytes
 		e.Items += r.Items
+		if len(e.Paths) > 1 && r.Bytes > 0 {
+			e.Breakdown = append(e.Breakdown, Part{root, r.Bytes})
+		}
 		skipped += r.Skipped
 		e.Errors = append(e.Errors, r.Errors...)
 		if walkApply {

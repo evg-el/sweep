@@ -10,10 +10,15 @@ import (
 	"strings"
 	"time"
 
+	"sweep/internal/config"
 	sweepexec "sweep/internal/exec"
+	"sweep/internal/platform"
 )
 
 const day = 24 * time.Hour
+
+// ErrNotFound means nothing of this category exists on this machine.
+var ErrNotFound = errors.New("not found")
 
 // ErrBlocked means the category exists but cannot be measured right now (e.g. Docker is not running).
 var ErrBlocked = errors.New("blocked")
@@ -25,15 +30,20 @@ func regularOrDir(_ string, d fs.DirEntry) bool {
 }
 
 // olderThan wraps a filter with the age rule; now is fixed per run so a scan and a clean agree.
-func olderThan(age time.Duration, now time.Time, next func(string, fs.DirEntry) bool) func(string, fs.DirEntry) bool {
+// age is read on every call, so values from config.toml apply.
+func olderThan(age func() time.Duration, now time.Time, next func(string, fs.DirEntry) bool) func(string, fs.DirEntry) bool {
 	return func(path string, d fs.DirEntry) bool {
 		if next != nil && !next(path, d) {
 			return false
 		}
 		info, err := d.Info()
-		return err == nil && now.Sub(info.ModTime()) >= age
+		return err == nil && now.Sub(info.ModTime()) >= age()
 	}
 }
+
+func days(n int) func() time.Duration { return func() time.Duration { return time.Duration(n) * day } }
+
+func tempAge() time.Duration { return config.Active.TempMinAge() }
 
 // valid drops empty and relative roots, so a missing env var or tool answer never becomes "the current dir".
 func valid(p ...string) []string {
@@ -122,15 +132,18 @@ func oldInstallers(now time.Time, exts ...string) {
 		Description: "Installer and archive files (" + strings.Join(exts, ", ") + ") in Downloads not changed for 90 days. They go to the Trash, not deleted.",
 		Level:       Review,
 		Roots:       fixed(dl),
-		Filter:      topLevelOnly(dl, olderThan(90*day, now, hasExt(exts...))),
+		Filter:      topLevelOnly(dl, olderThan(days(90), now, hasExt(exts...))),
 		ToTrash:     true,
 	})
 }
 
-// parseDockerSize reads docker's SI sizes such as "1.25GB" or "512kB (40%)".
-func parseDockerSize(s string) int64 {
-	s = strings.TrimSpace(strings.SplitN(strings.TrimSpace(s), " ", 2)[0])
-	mult := map[string]float64{"TB": 1e12, "GB": 1e9, "MB": 1e6, "kB": 1e3, "KB": 1e3, "B": 1}
+// parseSize reads sizes such as "1.25GB", "512kB (40%)" or "2.1 GB"; base is 1000 (docker) or 1024 (Windows tools).
+func parseSize(s string, base float64) int64 {
+	s = strings.ReplaceAll(strings.TrimSpace(s), " ", "")
+	if i := strings.Index(s, "("); i >= 0 {
+		s = s[:i]
+	}
+	mult := map[string]float64{"TB": base * base * base * base, "GB": base * base * base, "MB": base * base, "kB": base, "KB": base, "B": 1}
 	for _, u := range []string{"TB", "GB", "MB", "kB", "KB", "B"} {
 		if strings.HasSuffix(s, u) {
 			f, err := strconv.ParseFloat(strings.TrimSuffix(s, u), 64)
@@ -141,6 +154,31 @@ func parseDockerSize(s string) int64 {
 		}
 	}
 	return 0
+}
+
+// fileReport measures single files the user must deal with themselves (report level).
+func fileReport(files func() []string) *Custom {
+	return &Custom{Method: "report", Measure: func() (int64, int, error) {
+		var total int64
+		n := 0
+		for _, f := range files() {
+			fi, err := os.Lstat(f)
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+				continue
+			case errors.Is(err, fs.ErrPermission):
+				return 0, 0, errors.Join(ErrBlocked, errors.New(strings.TrimSuffix(platform.BlockedHint, ".")))
+			case err != nil:
+				return 0, 0, err
+			}
+			total += platform.Allocated(fi)
+			n++
+		}
+		if n == 0 {
+			return 0, 0, ErrNotFound
+		}
+		return total, n, nil
+	}}
 }
 
 func docker() {
@@ -162,7 +200,7 @@ func docker() {
 				var total int64
 				items := 0
 				for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-					if b := parseDockerSize(line); b > 0 {
+					if b := parseSize(line, 1000); b > 0 {
 						total += b
 						items++
 					}
@@ -175,6 +213,54 @@ func docker() {
 			},
 		},
 	})
+}
+
+// findNodeModules returns node_modules folders under roots whose project was not touched for minAge.
+// shortcut: searches 6 levels deep; raise maxDepth if monorepos nest deeper.
+func findNodeModules(roots []string, minAge time.Duration, now time.Time) []string {
+	const maxDepth = 6
+	out := []string{}
+	for _, root := range roots {
+		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || !d.IsDir() {
+				return nil
+			}
+			rel, _ := filepath.Rel(root, path)
+			if strings.Count(rel, string(filepath.Separator)) >= maxDepth {
+				return filepath.SkipDir
+			}
+			name := d.Name()
+			if name == "node_modules" {
+				if projectAge(filepath.Dir(path), now) >= minAge {
+					out = append(out, path)
+				}
+				return filepath.SkipDir
+			}
+			if path != root && strings.HasPrefix(name, ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		})
+	}
+	return valid(out...)
+}
+
+// projectAge is the time since anything at the top of the project (other than node_modules) changed.
+func projectAge(project string, now time.Time) time.Duration {
+	entries, err := os.ReadDir(project)
+	if err != nil {
+		return 0
+	}
+	var newest time.Time
+	for _, e := range entries {
+		if e.Name() == "node_modules" {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.ModTime().After(newest) {
+			newest = info.ModTime()
+		}
+	}
+	return now.Sub(newest)
 }
 
 func init() {
@@ -198,11 +284,23 @@ func init() {
 	pip := firstTool("pip", "pip3")
 	tool("pip-cache", "pip cache", "Wheels and downloads pip cached. Re-downloaded when needed.", Safe,
 		[]string{pip, "cache", "purge"}, func() []string { return valid(toolDir(pip, "cache", "dir")) })
+	tool("uv-cache", "uv cache", "Python packages and interpreters uv downloaded. Re-downloaded when a project needs them.", Safe,
+		[]string{"uv", "cache", "clean"}, func() []string { return valid(toolDir("uv", "cache", "dir")) })
 	tool("go-build-cache", "Go build cache", "Compiled Go packages. Go rebuilds them on the next build.", Safe,
 		[]string{"go", "clean", "-cache"}, func() []string { return valid(toolDir("go", "env", "GOCACHE")) })
 	tool("go-mod-cache", "Go module cache", "Downloaded Go modules.", Review,
 		[]string{"go", "clean", "-modcache"}, func() []string { return valid(toolDir("go", "env", "GOMODCACHE")) },
 		"Every Go project re-downloads its modules on the next build.")
+
+	Register(Category{
+		ID: "node-modules", Group: "developer", Title: "Stale node_modules",
+		Description: "node_modules of projects you have not touched for 30+ days (set project_roots in config.toml first). npm install brings them back.",
+		Level:       Review,
+		Roots: func() []string {
+			return findNodeModules(config.Active.ProjectRoots, config.Active.NodeModulesMinAge(), now)
+		},
+		Notes: []string{"Searches project_roots from " + config.Path() + "; nothing is searched until you set it."},
+	})
 
 	file := func(id, title, desc string, level Level, where func() []string, notes ...string) {
 		Register(Category{ID: id, Group: "developer", Title: title, Description: desc, Level: level, Roots: where, Notes: notes})

@@ -73,10 +73,10 @@ func TestOlderThanAndPaths(t *testing.T) {
 	}
 	entries, _ := os.ReadDir(dir)
 	now := time.Now()
-	if olderThan(day, now, regularOrDir)(f, entries[0]) {
+	if olderThan(days(1), now, regularOrDir)(f, entries[0]) {
 		t.Error("fresh file passed the 24h filter")
 	}
-	if !olderThan(day, now.Add(25*time.Hour), regularOrDir)(f, entries[0]) {
+	if !olderThan(days(1), now.Add(25*time.Hour), regularOrDir)(f, entries[0]) {
 		t.Error("old file rejected")
 	}
 	if got := valid("", "relative", dir); len(got) != 1 || got[0] != dir {
@@ -120,11 +120,64 @@ func TestHelpers(t *testing.T) {
 	}
 }
 
-func TestParseDockerSize(t *testing.T) {
+func TestParseSize(t *testing.T) {
 	cases := map[string]int64{"1.5GB (40%)": 1_500_000_000, "512kB": 512_000, "0B": 0, "3MB": 3_000_000, "2TB": 2e12, "x": 0, "abcGB": 0}
 	for in, want := range cases {
-		if got := parseDockerSize(in); got != want {
-			t.Errorf("parseDockerSize(%q)=%d want %d", in, got, want)
+		if got := parseSize(in, 1000); got != want {
+			t.Errorf("parseSize(%q)=%d want %d", in, got, want)
 		}
+	}
+	if got := parseSize("2.00 GB (1%)", 1024); got != 2<<30 {
+		t.Errorf("binary GB: %d", got)
+	}
+}
+
+func TestFileReport(t *testing.T) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "disk.img")
+	if err := os.WriteFile(f, make([]byte, 8192), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, n, err := fileReport(func() []string { return []string{f, filepath.Join(dir, "missing")} }).Measure()
+	if err != nil || n != 1 || b < 8192 {
+		t.Fatalf("b=%d n=%d err=%v", b, n, err)
+	}
+	if _, _, err := fileReport(func() []string { return nil }).Measure(); err != ErrNotFound {
+		t.Fatalf("empty: %v", err)
+	}
+}
+
+func TestFindNodeModules(t *testing.T) {
+	root := t.TempDir()
+	now := time.Now()
+	old := now.Add(-60 * day)
+	mk := func(rel string, mod time.Time) {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, mod, mod); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk("stale/package.json", old)
+	mk("stale/node_modules/a/index.js", now)       // node_modules itself may be fresh
+	mk("stale/node_modules/b/node_modules/c", now) // nested: reported once, not descended
+	mk("fresh/package.json", now)
+	mk("fresh/node_modules/a/index.js", now)
+	mk(".hidden/p/package.json", old)
+	mk(".hidden/p/node_modules/x", now)
+	for _, d := range []string{"stale", "fresh", ".hidden/p"} {
+		_ = os.Chtimes(filepath.Join(root, d), old, old) // dir mtimes changed when node_modules was created
+	}
+	got := findNodeModules([]string{root, filepath.Join(root, "missing")}, 30*day, now)
+	if len(got) != 1 || got[0] != filepath.Join(root, "stale", "node_modules") {
+		t.Fatalf("got %v", got)
+	}
+	if projectAge(filepath.Join(root, "missing"), now) != 0 {
+		t.Error("missing project must count as fresh")
 	}
 }

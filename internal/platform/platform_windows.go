@@ -30,6 +30,7 @@ func Deny() (deny, except []string) {
 	except = []string{
 		filepath.Join(win, "Temp"), filepath.Join(win, "SoftwareDistribution", "Download"),
 		filepath.Join(win, "Minidump"), filepath.Join(win, "MEMORY.DMP"),
+		filepath.Join(win, "ServiceProfiles", "NetworkService", "AppData", "Local", "Microsoft", "Windows", "DeliveryOptimization", "Cache"),
 		env("ProgramData", "Microsoft", "Windows", "WER"),
 	}
 	return deny, except
@@ -109,3 +110,14 @@ func Trash(path string) error {
 	}
 	return nil
 }
+
+// Allocated is the file size.
+// shortcut: ignores sparse and compressed files; use GetCompressedFileSizeW if VHDX sizes look inflated.
+func Allocated(fi os.FileInfo) int64 { return fi.Size() }
+
+// Device identifies the volume a file is on.
+// shortcut: always 0, so a walk may cross into mounted folders; compare volume serials if that shows up.
+func Device(os.FileInfo) uint64 { return 0 }
+
+// DefaultTopPath is where `sweep top` starts.
+func DefaultTopPath() string { return os.Getenv("SystemDrive") + `\` }

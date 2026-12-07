@@ -61,3 +61,23 @@ func Trash(path string) error {
 	}
 	return nil
 }
+
+// Allocated is the space a file really takes on disk (sparse VM disks and iCloud placeholders are smaller than their size).
+func Allocated(fi os.FileInfo) int64 {
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		return st.Blocks * 512
+	}
+	return fi.Size()
+}
+
+// Device identifies the volume a file is on, so a walk can stay on one disk.
+func Device(fi os.FileInfo) uint64 {
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		return uint64(st.Dev)
+	}
+	return 0
+}
+
+// DefaultTopPath is where `sweep top` starts. The home folder, because walking / on macOS
+// counts the data volume twice through firmlinks.
+func DefaultTopPath() string { return Home() }

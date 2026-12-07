@@ -77,7 +77,7 @@ macOS is a first-class target and the first one shipped. Everything in this spec
 | `simulators` | Unavailable simulators and caches | `xcrun simctl delete unavailable`; `~/Library/Developer/CoreSimulator/Caches` | safe | No |
 | `homebrew` | Homebrew downloads and old versions | `brew cleanup --prune=all` | safe | No |
 | `cocoapods` | CocoaPods cache | `pod cache clean --all` | safe | No |
-| `npm-cache`, `yarn-cache`, `pnpm-store`, `pip-cache`, `go-build-cache`, `go-mod-cache`, `cargo-cache`, `gradle-cache`, `maven-repo`, `node-modules`, `docker` | Same as Windows | Same tools; file paths under `~` | as Windows | No |
+| `npm-cache`, `yarn-cache`, `pnpm-store`, `pip-cache`, `uv-cache`, `go-build-cache`, `go-mod-cache`, `cargo-cache`, `gradle-cache`, `maven-repo`, `node-modules`, `docker` | Same as Windows | Same tools; file paths under `~` | as Windows | No |
 | `docker-vm` | Docker Desktop disk image | `~/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw`; report size and how to shrink it | report | — |
 | `ios-backups` | iPhone/iPad backups | `~/Library/Application Support/MobileSync/Backup`; manage in Finder | report | — |
 | `tm-snapshots` | Time Machine local snapshots | `tmutil listlocalsnapshots /` | report | — |
@@ -437,7 +437,7 @@ Build the safety layer first, then add categories on top of it; each milestone e
 2. **M2 — User-level categories.** All browser and developer categories, `crash-dumps` (user part), `thumbcache`, `old-installers` with Recycle Bin. macOS: browser caches (Chrome, Brave, Edge, Arc, Firefox), `user-caches`, `user-logs`, `crash-reports`, Xcode and Simulator caches, `homebrew`, `cocoapods`, `old-installers` to Trash via Finder. `node-modules` moves to M3 because it needs project roots from `config.toml`.
    - Browser categories return `blocked` while the browser runs.
    - Missing tools return `not_found`, not an error.
-3. **M3 — Admin categories, ****`top`****, config.** `win-temp`, `wer-reports`, `delivery-opt`, `wu-download`, `component-store`, all `report` categories, `top`, `config.toml`.
+3. **M3 — Admin categories, `top`, config.** `win-temp`, `wer-reports`, `delivery-opt`, `wu-download`, `component-store`, all `report` categories, `top`, `config.toml`. macOS: report categories `safari-cache`, `docker-vm`, `ios-backups`, `tm-snapshots`; `node-modules` (moved from M2); `uv-cache` added after a real scan found 13 GB in it. `sweep top` defaults to the home folder on macOS (walking `/` double-counts the data volume through firmlinks). A root that is itself denylisted is skipped with a note; a denied path found inside an allowed root still aborts with exit 3. `component-store` reports no size in M3: AnalyzeComponentStore takes minutes and would break the scan budget.
    - Non-elevated run never touches admin categories.
    - `wu-download` restarts `wuauserv` and `bits` even when deletion fails.
 4. **M4 — Explanations and visual report.** `internal/knowledge` with 40+ patterns, `top_paths` in JSON, `top --tree`, `report --html`.

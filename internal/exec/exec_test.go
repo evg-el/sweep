@@ -150,9 +150,10 @@ func TestTool(t *testing.T) {
 func TestProtectedFolderIsSkippedNotFatal(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "cache")
 	write(t, filepath.Join(root, "src", ".git", "HEAD"), "ref")
+	write(t, filepath.Join(root, "wt", ".git"), "gitdir: elsewhere") // .git as a file
 	write(t, filepath.Join(root, "ok.bin"), "o")
 	res, err := Files("test", root, safety.Gate{Roots: []string{root}}, nil, nil, true, nil)
-	if err != nil || res.Items != 1 || res.Skipped != 1 {
+	if err != nil || res.Items != 1 || res.Skipped != 2 {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "src", ".git", "HEAD")); err != nil {

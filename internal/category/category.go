@@ -27,8 +27,10 @@ type Category struct {
 	Filter                        func(path string, d fs.DirEntry) bool // nil keeps everything
 	Tool                          []string                              // argv of the official cleaner
 	Custom                        *Custom
-	Running                       []string // process names; cleaning is blocked while any runs
-	ToTrash                       bool     // user files go to Trash / Recycle Bin instead of being deleted
+	Running                       []string     // process names; cleaning is blocked while any runs
+	ToTrash                       bool         // user files go to Trash / Recycle Bin instead of being deleted
+	Before                        func() error // runs before a file-based clean (e.g. stop a service)
+	After                         func()       // always runs after Before succeeded, even if cleaning failed
 	Notes                         []string
 }
 

@@ -37,6 +37,9 @@ func Files(category, root string, gate safety.Gate, keep func(string, fs.DirEntr
 	}
 	var res Result
 	if err := gate.CheckRoot(root); err != nil {
+		if errors.Is(err, safety.ErrRefused) {
+			return res, errors.Join(ErrRootProtected, err)
+		}
 		return res, err
 	}
 	gate = gate.Prepare()
@@ -55,9 +58,12 @@ func Files(category, root string, gate safety.Gate, keep func(string, fs.DirEntr
 		if path == root {
 			return nil
 		}
-		if d.IsDir() && safety.Protected(d.Name()) {
-			res.skip(path, errors.New("protected folder, left untouched"))
-			return filepath.SkipDir
+		if safety.Protected(d.Name()) { // a .git folder, or the .git file of a worktree or tool cache
+			res.skip(path, errors.New("protected, left untouched"))
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		if keep != nil && !keep(path, d) {
 			return nil
@@ -96,6 +102,9 @@ func Files(category, root string, gate safety.Gate, keep func(string, fs.DirEntr
 	}
 	return res, err
 }
+
+// ErrRootProtected means a whole root is denylisted or a link; the caller skips it.
+var ErrRootProtected = errors.New("protected location, skipped")
 
 // ErrToolMissing means the category's tool is not on PATH.
 var ErrToolMissing = errors.New("tool not found on PATH")
