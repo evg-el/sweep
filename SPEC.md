@@ -444,7 +444,7 @@ Build the safety layer first, then add categories on top of it; each milestone e
    - Every path in `top_paths` has a `kind`; unknown paths are never marked cleanable.
    - The HTML report opens offline, makes no network requests, and stays under 2 MB on the reference machine.
    - Tree output renders correctly in Windows Terminal and in a Claude Code code block.
-5. **M5 — Skill and release.** `SKILL.md`, README with install steps, GoReleaser, SBOM, signed checksums, `v0.1.0` tag.
+5. **M5 — Skill and release.** `SKILL.md`, README with install steps, GoReleaser, SBOM, signed checksums, `v0.1.0` tag. Archives: `darwin_amd64`, `darwin_arm64` (tar.gz) and `windows_amd64` (zip), each with README and SKILL.md; one SPDX SBOM per archive; `checksums.txt` signed by cosign keyless in `release.yml` (not testable locally, verified on the first tagged run). The skill installs to `~/.claude/skills/sweep/` on macOS. The macOS binary is not notarized in v0.1, so the README tells users to clear the quarantine flag. All Actions are pinned by commit SHA; Dependabot updates them.
    - A fresh Claude Code session with the skill installed completes explained findings → tree → propose → dry run → approve → clean without calling any delete command directly.
 
 **Definition of done for v0.1**
