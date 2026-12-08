@@ -23,3 +23,12 @@ func TestWindowsPathForms(t *testing.T) {
 		t.Log("short name not expanded (path may not exist on this runner):", got)
 	}
 }
+
+func TestLongPathRejectsNUL(t *testing.T) {
+	if _, err := longPath("C:\\a~1\x00"); err == nil {
+		t.Fatal("NUL in path accepted")
+	}
+	if got := platformNorm("C:\\a~1\x00"); got != "C:\\a~1\x00" {
+		t.Fatalf("failed expansion must keep the path: %q", got)
+	}
+}
