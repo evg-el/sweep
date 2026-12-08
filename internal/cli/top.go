@@ -13,14 +13,77 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"sweep/internal/category"
+	"sweep/internal/knowledge"
 	"sweep/internal/platform"
 )
 
-// Folder is one row of `sweep top`.
+// Folder is one row of `sweep top` and of scan's top_paths, explained by the knowledge base.
 type Folder struct {
 	Path         string  `json:"path"`
 	Bytes        int64   `json:"bytes"`
 	ShareOfDrive float64 `json:"share_of_drive"`
+	Kind         string  `json:"kind"` // cache, system, user data, app, unknown
+	Title        string  `json:"title,omitempty"`
+	Explanation  string  `json:"explanation,omitempty"`
+	Action       string  `json:"action,omitempty"`
+	CategoryID   string  `json:"category_id,omitempty"` // set only when a sweep category can clean it
+	Level        string  `json:"level,omitempty"`
+}
+
+// explain describes path. An unknown path never gets a category, so it is never offered for cleaning;
+// a path inside a known folder keeps the category only when that folder is a cache.
+func explain(path string, bytes int64, drive uint64) Folder {
+	m := knowledge.Explain(path)
+	f := Folder{Path: path, Bytes: bytes, Kind: m.Kind, Title: m.Title, Explanation: m.Explanation, Action: m.Action}
+	if drive > 0 {
+		f.ShareOfDrive = float64(bytes) / float64(drive)
+	}
+	if m.Kind != knowledge.Unknown && (!m.Inherited || m.Kind == knowledge.Cache) {
+		if c, ok := category.Get(m.CategoryID); ok {
+			f.CategoryID, f.Level = c.ID, string(c.Level)
+		}
+	}
+	return f
+}
+
+func driveSize() (total, used uint64) {
+	if d := platform.Drives(); len(d) > 0 {
+		return d[0].TotalBytes, d[0].TotalBytes - d[0].FreeBytes
+	}
+	return 0, 0
+}
+
+// largest measures path and returns the n largest folders up to depth, explained.
+func largest(path string, depth, n int) (topOutput, map[string]int64, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return topOutput{}, nil, err
+	}
+	sizes, total, skipped, err := sizeTree(abs, depth)
+	if err != nil {
+		return topOutput{}, nil, err
+	}
+	drive, _ := driveSize()
+	out := topOutput{SchemaVersion: schemaVersion, Path: abs, TotalBytes: total, Skipped: skipped, Folders: []Folder{}}
+	type kv struct {
+		p string
+		b int64
+	}
+	all := make([]kv, 0, len(sizes))
+	for p, b := range sizes {
+		all = append(all, kv{p, b})
+	}
+	sort.Slice(all, func(i, j int) bool {
+		if all[i].b != all[j].b {
+			return all[i].b > all[j].b
+		}
+		return all[i].p < all[j].p
+	})
+	for i := 0; i < len(all) && i < n; i++ {
+		out.Folders = append(out.Folders, explain(all[i].p, all[i].b, drive))
+	}
+	return out, sizes, nil
 }
 
 type topOutput struct {
@@ -105,61 +168,56 @@ func sizeTree(root string, depth int) (map[string]int64, int64, int, error) {
 func topCmd(stdout io.Writer) *cobra.Command {
 	var path string
 	var depth, n int
-	var asJSON bool
+	var asJSON, tree bool
 	cmd := &cobra.Command{
 		Use:   "top",
-		Short: "Largest folders under a path (read-only)",
-		RunE: func(*cobra.Command, []string) error {
+		Short: "Largest folders under a path, explained (read-only)",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if tree && !cmd.Flags().Changed("depth") {
+				depth = 3
+			}
 			if depth < 1 || n < 1 {
 				return exitError{exitUsage, "--depth and -n must be at least 1"}
 			}
-			abs, err := filepath.Abs(path)
+			out, sizes, err := largest(path, depth, n)
 			if err != nil {
 				return exitError{exitUsage, err.Error()}
 			}
-			sizes, total, skipped, err := sizeTree(abs, depth)
-			if err != nil {
-				return exitError{exitUsage, err.Error()}
-			}
-			var drive uint64
-			if d := platform.Drives(); len(d) > 0 {
-				drive = d[0].TotalBytes
-			}
-			out := topOutput{SchemaVersion: schemaVersion, Path: abs, TotalBytes: total, Skipped: skipped, Folders: []Folder{}}
-			for p, b := range sizes {
-				f := Folder{Path: p, Bytes: b}
-				if drive > 0 {
-					f.ShareOfDrive = float64(b) / float64(drive)
-				}
-				out.Folders = append(out.Folders, f)
-			}
-			sort.Slice(out.Folders, func(i, j int) bool {
-				if out.Folders[i].Bytes != out.Folders[j].Bytes {
-					return out.Folders[i].Bytes > out.Folders[j].Bytes
-				}
-				return out.Folders[i].Path < out.Folders[j].Path
-			})
-			if len(out.Folders) > n {
-				out.Folders = out.Folders[:n]
-			}
-			if asJSON {
+			switch {
+			case asJSON:
 				return writeJSON(stdout, out)
+			case tree:
+				renderTree(stdout, out.Path, out.TotalBytes, sizes)
+			default:
+				fmt.Fprintf(stdout, "%s  %s\n\n", out.Path, human(out.TotalBytes))
+				tw := tabwriter.NewWriter(stdout, 0, 2, 2, ' ', 0)
+				for _, f := range out.Folders {
+					fmt.Fprintf(tw, "%s\t%.1f%%\t%s\t%s\n", human(f.Bytes), f.ShareOfDrive*100, f.Path, label(f))
+				}
+				_ = tw.Flush()
 			}
-			fmt.Fprintf(stdout, "%s  %s\n\n", abs, human(total))
-			tw := tabwriter.NewWriter(stdout, 0, 2, 2, ' ', tabwriter.AlignRight)
-			for _, f := range out.Folders {
-				fmt.Fprintf(tw, "%s\t%.1f%%\t  %s\n", human(f.Bytes), f.ShareOfDrive*100, f.Path)
-			}
-			_ = tw.Flush()
-			if skipped > 0 {
-				fmt.Fprintf(stdout, "\n%d folders could not be read (permissions); sizes above leave them out.\n", skipped)
+			if out.Skipped > 0 && !asJSON {
+				fmt.Fprintf(stdout, "\n%d folders could not be read (permissions); sizes above leave them out.\n", out.Skipped)
 			}
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&path, "path", platform.DefaultTopPath(), "folder to measure")
-	cmd.Flags().IntVar(&depth, "depth", 2, "how many levels of folders to list")
+	cmd.Flags().IntVar(&depth, "depth", 2, "how many levels of folders to list (3 with --tree)")
 	cmd.Flags().IntVarP(&n, "n", "n", 20, "how many folders to show")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "machine-readable output")
+	cmd.Flags().BoolVar(&tree, "tree", false, "print a size tree for pasting into a chat")
 	return cmd
+}
+
+// label is the short note after a folder: what it is and, if sweep can clean it, at what level.
+func label(f Folder) string {
+	switch {
+	case f.Kind == knowledge.Unknown:
+		return ""
+	case f.Level != "":
+		return f.Title + " (" + f.Level + ")"
+	default:
+		return f.Title + " (" + f.Kind + ")"
+	}
 }

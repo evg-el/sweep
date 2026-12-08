@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Sweep disk map</title>
+<style>
+:root {
+  --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e2e1dc;
+  --safe: #3f8f5a; --review: #c98a1c; --report: #6f7fa8; --system: #9a9a94; --user: #c9c4b8;
+  --app: #b8bdc4; --cache: #8fbf9f; --other: #e6e4de; --unknown: #d8d6cf; --focus: #2b5fd9;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161615; --panel: #1f1f1d; --text: #ecebe6; --muted: #a09f98; --line: #34332f;
+    --safe: #4fa86c; --review: #d99a2b; --report: #8292bd; --system: #5d5d58; --user: #6e6a60;
+    --app: #555a61; --cache: #3f6b4e; --other: #2b2a27; --unknown: #3a3935; --focus: #7aa2ff;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+header { padding: 20px 24px 8px; }
+h1 { font-size: 20px; margin: 0 0 4px; font-weight: 650; }
+.meta { color: var(--muted); }
+.drive { margin-top: 10px; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; max-width: 520px; }
+.drive > div { height: 100%; background: var(--text); opacity: .55; }
+nav { padding: 8px 24px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+nav button { border: 0; background: none; color: var(--focus); padding: 2px 4px; font: inherit; cursor: pointer; border-radius: 4px; }
+nav button[aria-current] { color: var(--text); font-weight: 600; cursor: default; }
+nav span { color: var(--muted); }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; padding: 0 24px 24px; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+#map { position: relative; height: 70vh; min-height: 360px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.cell { position: absolute; border: 1px solid var(--bg); padding: 4px 6px; overflow: hidden; text-align: left;
+  font: 12px/1.3 inherit; color: #111; cursor: default; display: block; }
+.cell.drill { cursor: zoom-in; }
+.cell:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; z-index: 2; }
+.cell b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cell i { font-style: normal; opacity: .75; }
+.k-safe { background: var(--safe); color: #fff; } .k-review { background: var(--review); }
+.k-report { background: var(--report); color: #fff; } .k-system { background: var(--system); }
+.k-user { background: var(--user); } .k-app { background: var(--app); } .k-cache { background: var(--cache); }
+.k-other { background: var(--other); color: var(--muted); }
+.k-unknown { background: repeating-linear-gradient(45deg, var(--unknown) 0 6px, var(--panel) 6px 12px); color: var(--text); }
+@media (prefers-color-scheme: dark) { .cell { color: var(--text); } .k-review { color: #1d1d1b; } }
+#tip { position: fixed; pointer-events: none; max-width: 340px; background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; box-shadow: 0 6px 24px rgba(0,0,0,.18); display: none; z-index: 10; }
+#tip .path { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; word-break: break-all; }
+aside { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; max-height: 70vh; overflow: auto; }
+@media (max-width: 900px) { aside { max-height: none; } }
+aside h2 { font-size: 15px; margin: 0 0 8px; }
+ol { list-style: none; margin: 0; padding: 0; }
+li { padding: 10px 0; border-top: 1px solid var(--line); }
+li:first-child { border-top: 0; }
+.row { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.size { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; word-break: break-all; }
+.what { color: var(--muted); margin: 2px 0; }
+.tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 10px; margin-left: 6px; vertical-align: 1px; }
+.copy { border: 1px solid var(--line); background: none; color: var(--text); border-radius: 6px; font: 12px inherit; padding: 2px 8px; cursor: pointer; margin: 4px 6px 0 0; }
+.copy:focus-visible, nav button:focus-visible { outline: 2px solid var(--focus); }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; padding: 0 24px 12px; color: var(--muted); font-size: 12px; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
+.note { color: var(--muted); font-size: 12px; padding: 0 24px 24px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Disk map</h1>
+  <div class="meta" id="meta"></div>
+  <div class="drive" role="img" id="drivebar"><div id="driveused"></div></div>
+</header>
+<div class="legend" aria-label="Colour legend">
+  <span style="--c: var(--safe)">safe to clean</span>
+  <span style="--c: var(--review)">review first</span>
+  <span style="--c: var(--report)">report only</span>
+  <span style="--c: var(--cache)">cache, no cleaner</span>
+  <span style="--c: var(--user)">your data</span>
+  <span style="--c: var(--app)">apps</span>
+  <span style="--c: var(--system)">system</span>
+  <span style="--c: repeating-linear-gradient(45deg, var(--unknown) 0 3px, var(--panel) 3px 6px)">unknown</span>
+</div>
+<nav id="crumbs" aria-label="Folder path"></nav>
+<main>
+  <div id="map" role="group" aria-label="Treemap of folders; select a folder to zoom in"></div>
+  <aside>
+    <h2>Largest folders</h2>
+    <ol id="findings"></ol>
+  </aside>
+</main>
+<p class="note" id="note">This page only displays sizes. It cannot delete anything; cleaning happens only through <code>sweep clean</code>.</p>
+<div id="tip" role="tooltip"></div>
+<script id="data" type="application/json">__SWEEP_DATA__</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const $ = (id) => document.getElementById(id);
+
+function human(b) {
+  const u = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+  return (i ? b.toFixed(1) : b) + " " + u[i];
+}
+function cls(n) {
+  if (n.k === "other") return "k-other";
+  if (n.l === "safe" || n.l === "review" || n.l === "report") return "k-" + n.l;
+  return { "cache": "k-cache", "system": "k-system", "user data": "k-user", "app": "k-app" }[n.k] || "k-unknown";
+}
+function describe(n) {
+  if (n.k === "other") return "Smaller folders and files";
+  if (n.k === "unknown") return "Unknown — not offered for cleaning";
+  return n.t + " · " + (n.l || n.k);
+}
+
+$("meta").textContent = D.root.n + " · " + human(D.root.s) + " · generated " + D.generated_at;
+if (D.drive_total) {
+  $("driveused").style.width = (100 * D.drive_used / D.drive_total).toFixed(1) + "%";
+  $("drivebar").setAttribute("aria-label", "Drive: " + human(D.drive_used) + " used of " + human(D.drive_total));
+  $("meta").textContent += " · drive " + human(D.drive_used) + " used of " + human(D.drive_total);
+}
+if (D.skipped) $("note").textContent = D.skipped + " folders could not be read and are left out. " + $("note").textContent;
+
+// Squarified treemap (Bruls et al.): rows of rectangles kept close to square.
+function squarify(items, x, y, w, h) {
+  const total = items.reduce((s, n) => s + n.s, 0);
+  if (!total || w <= 0 || h <= 0) return [];
+  const scale = (w * h) / total;
+  const rest = items.map((n) => ({ n, a: n.s * scale })).filter((r) => r.a > 0);
+  const out = [];
+  let row = [];
+  const worst = (r, side) => {
+    const s = r.reduce((t, q) => t + q.a, 0);
+    let mx = 0, mn = Infinity;
+    for (const q of r) { mx = Math.max(mx, q.a); mn = Math.min(mn, q.a); }
+    return Math.max((side * side * mx) / (s * s), (s * s) / (side * side * mn));
+  };
+  const place = () => {
+    const s = row.reduce((t, q) => t + q.a, 0);
+    if (w >= h) {
+      const cw = s / h; let cy = y;
+      for (const q of row) { const ch = q.a / cw; out.push({ n: q.n, x, y: cy, w: cw, h: ch }); cy += ch; }
+      x += cw; w -= cw;
+    } else {
+      const rh = s / w; let cx = x;
+      for (const q of row) { const cw = q.a / rh; out.push({ n: q.n, x: cx, y, w: cw, h: rh }); cx += cw; }
+      y += rh; h -= rh;
+    }
+    row = [];
+  };
+  while (rest.length) {
+    const side = Math.min(w, h);
+    if (!row.length || worst(row.concat(rest[0]), side) <= worst(row, side)) row.push(rest.shift());
+    else place();
+  }
+  if (row.length) place();
+  return out;
+}
+
+const stack = [D.root];
+const tip = $("tip");
+function showTip(n, x, y) {
+  tip.innerHTML = "";
+  const add = (tag, text, c) => { const e = document.createElement(tag); e.textContent = text; if (c) e.className = c; tip.appendChild(e); };
+  add("div", n.p || "Smaller folders and files", "path");
+  const share = D.drive_total ? " · " + (100 * n.s / D.drive_total).toFixed(1) + "% of drive" : "";
+  add("strong", human(n.s) + share);
+  add("div", describe(n));
+  if (n.e) add("div", n.e, "what");
+  if (n.a) add("div", "Action: " + n.a);
+  tip.style.display = "block";
+  const r = tip.getBoundingClientRect();
+  tip.style.left = Math.min(x + 14, innerWidth - r.width - 8) + "px";
+  tip.style.top = Math.min(y + 14, innerHeight - r.height - 8) + "px";
+}
+function hideTip() { tip.style.display = "none"; }
+
+function render() {
+  const cur = stack[stack.length - 1];
+  const map = $("map");
+  map.innerHTML = "";
+  const box = map.getBoundingClientRect();
+  const kids = cur.ch && cur.ch.length ? cur.ch : [cur];
+  for (const r of squarify(kids, 0, 0, box.width, box.height)) {
+    const n = r.n;
+    const canDrill = n !== cur && n.ch && n.ch.length;
+    const el = document.createElement(canDrill ? "button" : "div");
+    el.className = "cell " + cls(n) + (canDrill ? " drill" : "");
+    Object.assign(el.style, { left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px" });
+    el.setAttribute("aria-label", n.n + ", " + human(n.s) + ", " + describe(n));
+    if (!canDrill) { el.tabIndex = 0; el.setAttribute("role", "img"); }
+    if (r.w > 56 && r.h > 30) {
+      const b = document.createElement("b"); b.textContent = n.n; el.appendChild(b);
+      const i = document.createElement("i"); i.textContent = human(n.s); el.appendChild(i);
+    }
+    el.addEventListener("mousemove", (e) => showTip(n, e.clientX, e.clientY));
+    el.addEventListener("mouseleave", hideTip);
+    el.addEventListener("focus", () => { const b = el.getBoundingClientRect(); showTip(n, b.left, b.top); });
+    el.addEventListener("blur", hideTip);
+    if (canDrill) el.addEventListener("click", () => { hideTip(); stack.push(n); render(); map.querySelector(".cell")?.focus(); });
+    map.appendChild(el);
+  }
+  const nav = $("crumbs");
+  nav.innerHTML = "";
+  stack.forEach((n, i) => {
+    if (i) { const s = document.createElement("span"); s.textContent = "/"; s.setAttribute("aria-hidden", "true"); nav.appendChild(s); }
+    const b = document.createElement("button");
+    b.textContent = i ? n.n : n.p;
+    if (i === stack.length - 1) b.setAttribute("aria-current", "location");
+    else b.addEventListener("click", () => { stack.length = i + 1; render(); });
+    nav.appendChild(b);
+  });
+}
+
+function copyButton(label, text) {
+  const b = document.createElement("button");
+  b.className = "copy"; b.textContent = label;
+  b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; }
+    catch { b.textContent = "Select and copy manually"; }
+    setTimeout(() => (b.textContent = label), 1500);
+  });
+  return b;
+}
+for (const f of D.findings) {
+  const li = document.createElement("li");
+  const row = document.createElement("div"); row.className = "row";
+  const p = document.createElement("code"); p.textContent = f.path;
+  const s = document.createElement("span"); s.className = "size"; s.textContent = human(f.bytes);
+  row.append(p, s); li.appendChild(row);
+  const what = document.createElement("div"); what.className = "what";
+  what.textContent = f.kind === "unknown" ? "Unknown — not offered for cleaning" : f.title + (f.explanation ? ": " + f.explanation : "");
+  if (f.level || f.kind !== "unknown") {
+    const tag = document.createElement("span");
+    tag.className = "tag " + cls({ k: f.kind, l: f.level });
+    tag.textContent = f.level || f.kind;
+    what.appendChild(tag);
+  }
+  li.appendChild(what);
+  if (f.action) { const a = document.createElement("div"); a.textContent = "Action: " + f.action; li.appendChild(a); }
+  li.appendChild(copyButton("Copy path", f.path));
+  if (f.action && f.action.startsWith("sweep ")) li.appendChild(copyButton("Copy command", f.action.split(" (")[0]));
+  $("findings").appendChild(li);
+}
+
+render();
+let t;
+addEventListener("resize", () => { clearTimeout(t); t = setTimeout(render, 120); });
+</script>
+</body>
+</html>

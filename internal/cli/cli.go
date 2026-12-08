@@ -84,7 +84,7 @@ func newRoot(stdin io.Reader, stdout io.Writer) *cobra.Command {
 			return nil
 		},
 	}
-	root.AddCommand(scanCmd(stdout), cleanCmd(stdin, stdout), topCmd(stdout), categoriesCmd(stdout), versionCmd(stdout))
+	root.AddCommand(scanCmd(stdout), cleanCmd(stdin, stdout), topCmd(stdout), reportCmd(stdout), categoriesCmd(stdout), versionCmd(stdout))
 	return root
 }
 
@@ -123,7 +123,7 @@ type scanOutput struct {
 	Applied       *bool            `json:"applied,omitempty"`
 	Drives        []platform.Drive `json:"drives"`
 	Categories    []Entry          `json:"categories"`
-	TopPaths      []any            `json:"top_paths"` // filled in M4
+	TopPaths      []Folder         `json:"top_paths"` // only with scan --top: walking a whole disk breaks the 15 s budget
 	Total         map[string]int64 `json:"total_reclaimable_bytes"`
 }
 
@@ -141,7 +141,7 @@ func runAll(cats []category.Category, apply bool) (scanOutput, int) {
 	en := newEngine(log)
 	out := scanOutput{
 		SchemaVersion: schemaVersion, GeneratedAt: time.Now().Format(time.RFC3339), Elevated: en.elevated,
-		Drives: platform.Drives(), Categories: []Entry{}, TopPaths: []any{}, Total: map[string]int64{"safe": 0, "review": 0},
+		Drives: platform.Drives(), Categories: []Entry{}, TopPaths: []Folder{}, Total: map[string]int64{"safe": 0, "review": 0},
 	}
 	// Categories are independent; measure them in parallel and keep the input order.
 	entries := make([]Entry, len(cats))
@@ -179,7 +179,7 @@ func runAll(cats []category.Category, apply bool) (scanOutput, int) {
 func scanCmd(stdout io.Writer) *cobra.Command {
 	var ids []string
 	var level string
-	var asJSON bool
+	var asJSON, withTop bool
 	cmd := &cobra.Command{
 		Use:   "scan",
 		Short: "Measure categories without changing anything",
@@ -189,6 +189,13 @@ func scanCmd(stdout io.Writer) *cobra.Command {
 				return err
 			}
 			out, code := runAll(cats, false)
+			if withTop {
+				top, _, err := largest(platform.DefaultTopPath(), 2, 15)
+				if err != nil {
+					return exitError{exitUsage, err.Error()}
+				}
+				out.TopPaths = top.Folders
+			}
 			print(stdout, out, asJSON)
 			if code != exitOK {
 				return exitError{code: code}
@@ -199,6 +206,7 @@ func scanCmd(stdout io.Writer) *cobra.Command {
 	cmd.Flags().StringSliceVar(&ids, "ids", nil, "comma-separated category IDs")
 	cmd.Flags().StringVar(&level, "level", "", "only safe, review or report")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "machine-readable output")
+	cmd.Flags().BoolVar(&withTop, "top", false, "also list the 15 largest folders, explained (slower: walks the whole home folder or system drive)")
 	return cmd
 }
 
@@ -328,6 +336,14 @@ func print(w io.Writer, out scanOutput, asJSON bool) {
 		fmt.Fprint(w, "\nDry run: nothing was deleted. Add --apply to remove.")
 	}
 	fmt.Fprintf(w, "\nReclaimable: %s safe, %s review\n", human(out.Total["safe"]), human(out.Total["review"]))
+	if len(out.TopPaths) > 0 {
+		fmt.Fprintln(w, "\nLargest folders:")
+		tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
+		for _, f := range out.TopPaths {
+			fmt.Fprintf(tw, "%s\t%s\t%s\n", human(f.Bytes), f.Path, label(f))
+		}
+		_ = tw.Flush()
+	}
 }
 
 // human formats bytes with 1024-based units and one decimal, like Finder and Explorer.

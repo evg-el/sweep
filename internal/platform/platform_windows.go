@@ -121,3 +121,11 @@ func Device(os.FileInfo) uint64 { return 0 }
 
 // DefaultTopPath is where `sweep top` starts.
 func DefaultTopPath() string { return os.Getenv("SystemDrive") + `\` }
+
+// ReportDir is where HTML disk maps are written.
+func ReportDir() string { return env("LOCALAPPDATA", "Sweep", "reports") }
+
+// Open shows a file in the default app (the browser for HTML).
+func Open(path string) error {
+	return exec.Command("rundll32", "url.dll,FileProtocolHandler", path).Run()
+}

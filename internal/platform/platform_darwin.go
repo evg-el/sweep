@@ -81,3 +81,9 @@ func Device(fi os.FileInfo) uint64 {
 // DefaultTopPath is where `sweep top` starts. The home folder, because walking / on macOS
 // counts the data volume twice through firmlinks.
 func DefaultTopPath() string { return Home() }
+
+// ReportDir is where HTML disk maps are written.
+func ReportDir() string { return inHome("Library", "Application Support", "Sweep", "reports") }
+
+// Open shows a file in the default app (the browser for HTML).
+func Open(path string) error { return exec.Command("open", path).Run() }
