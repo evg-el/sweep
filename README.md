@@ -113,3 +113,7 @@ Audit log: `~/Library/Logs/Sweep/` on macOS, `%LOCALAPPDATA%\Sweep\logs\` on Win
 Push a `v*` tag; `.github/workflows/release.yml` runs GoReleaser, which builds the archives, writes an SPDX SBOM per archive (Syft) and signs `checksums.txt` with cosign keyless. Local dry run: `goreleaser release --snapshot --clean --skip=sign`.
 
 The full design is in [SPEC.md](SPEC.md).
+
+## License
+
+MIT — see [LICENSE](LICENSE).
