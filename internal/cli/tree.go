@@ -29,6 +29,17 @@ func bar(bytes int64, used uint64) string {
 	return s
 }
 
+const maxName = 40 // keeps the tree readable in a chat code block
+
+// shortName cuts long folder names in the middle so both ends stay recognisable.
+func shortName(s string) string {
+	r := []rune(s)
+	if len(r) <= maxName {
+		return s
+	}
+	return string(r[:maxName/2-1]) + "…" + string(r[len(r)-maxName/2:])
+}
+
 // renderTree prints folders over 1 GB or 5% of their parent as a tree with size bars and labels.
 func renderTree(w io.Writer, root string, total int64, sizes map[string]int64) {
 	driveTotal, used := driveSize()
@@ -57,7 +68,7 @@ func renderTree(w io.Writer, root string, total int64, sizes map[string]int64) {
 			if m := knowledge.Explain(k); !m.Inherited && m.Kind != knowledge.Unknown { // children of a labelled folder stay quiet
 				l = "← " + label(f)
 			}
-			rows = append(rows, row{prefix + branch + filepath.Base(k), human(sizes[k]), bar(sizes[k], used), l})
+			rows = append(rows, row{prefix + branch + shortName(filepath.Base(k)), human(sizes[k]), bar(sizes[k], used), l})
 			walk(k, sizes[k], prefix+next)
 		}
 	}

@@ -115,7 +115,10 @@ func Tool(argv []string) (string, error) {
 	if err != nil {
 		return "", ErrToolMissing
 	}
-	out, err := osexec.Command(path, argv[1:]...).CombinedOutput()
+	cmd := osexec.Command(path, argv[1:]...)
+	// shortcut: uv otherwise waits 300 s for a busy cache lock; other tools ignore this variable.
+	cmd.Env = append(os.Environ(), "UV_LOCK_TIMEOUT=10")
+	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 

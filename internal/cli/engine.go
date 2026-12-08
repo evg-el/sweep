@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"strings"
@@ -156,8 +157,10 @@ func (en engine) run(c category.Category, apply bool) (e Entry, err error) {
 		if len(e.Paths) > 1 && r.Bytes > 0 {
 			e.Breakdown = append(e.Breakdown, Part{root, r.Bytes})
 		}
-		skipped += r.Skipped
-		e.Errors = append(e.Errors, r.Errors...)
+		if c.Tool == nil { // tool categories: the tool decides what to delete, so walk skips are not ours
+			skipped += r.Skipped
+			e.Errors = append(e.Errors, r.Errors...)
+		}
 		if walkApply {
 			freed += r.Bytes
 		}
@@ -178,8 +181,15 @@ func (en engine) run(c category.Category, apply bool) (e Entry, err error) {
 		before := e.Bytes
 		out, err := exec.Tool(c.Tool)
 		if err != nil {
+			out = strings.TrimSpace(out)
 			en.log.Write(audit.Record{Category: c.ID, Bytes: before, Action: "tool", Result: "error", Error: err.Error() + ": " + out})
-			return fail(e, err), nil
+			if lo := strings.ToLower(out); strings.Contains(lo, "in-use") || strings.Contains(lo, "in use") || strings.Contains(lo, "lock") {
+				e.Status = "blocked"
+				e.Notes = append(e.Notes, "Another "+c.Tool[0]+" process is using the cache; close it and run the clean again.")
+				e.Errors = append(e.Errors, out)
+				return e, nil
+			}
+			return fail(e, fmt.Errorf("%w: %s", err, out)), nil
 		}
 		after, _ := en.run(c, false)
 		freed = before - after.Bytes

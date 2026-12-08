@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/evg-el/sweep/internal/category"
@@ -117,7 +118,7 @@ func TestEngineTrashNeverFallsBackToDelete(t *testing.T) {
 	}
 	c := fakeCat(root)
 	c.ToTrash = true
-	e, _ := engine{}.run(c, true) // no trash hook available
+	e, _ := (engine{}).run(c, true) // no trash hook available
 	if *e.SkippedItems != 1 {
 		t.Fatalf("%+v", e)
 	}
@@ -171,5 +172,42 @@ func TestAfterRunsEvenWhenCleaningFails(t *testing.T) {
 	c.Before = func() error { return errors.New("cannot stop") }
 	if e, _ := en.run(c, true); e.Status != "error" {
 		t.Fatalf("%+v", e)
+	}
+}
+
+func TestEngineToolFailureAndNoise(t *testing.T) {
+	if !exec.HasTool([]string{"sh"}) {
+		t.Skip("needs sh")
+	}
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "src", ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "f"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := fakeCat(root)
+	c.Tool = []string{"sh", "-c", "exit 0"}
+	if e, _ := (engine{}).run(c, true); e.Status != "ok" || len(e.Errors) != 0 || *e.SkippedItems != 0 {
+		t.Errorf("tool category reported walk noise: %+v", e)
+	}
+	c.Tool = []string{"sh", "-c", "echo 'Cache is currently in-use' >&2; exit 2"}
+	if e, _ := (engine{}).run(c, true); e.Status != "blocked" || len(e.Errors) != 1 || e.Errors[0] != "Cache is currently in-use" {
+		t.Errorf("lock: %+v", e)
+	}
+	c.Tool = []string{"sh", "-c", "echo boom >&2; exit 3"}
+	if e, _ := (engine{}).run(c, true); e.Status != "error" || e.Errors[0] != "exit status 3: boom" {
+		t.Errorf("failure: %+v", e)
+	}
+}
+
+
+func TestShortName(t *testing.T) {
+	long := strings.Repeat("a", 30) + strings.Repeat("b", 30)
+	if s := shortName(long); len([]rune(s)) != maxName || !strings.HasPrefix(s, "aaa") || !strings.HasSuffix(s, "bbb") {
+		t.Fatal(s)
+	}
+	if shortName("short") != "short" {
+		t.Fatal("short name changed")
 	}
 }
