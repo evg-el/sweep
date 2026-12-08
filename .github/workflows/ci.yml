@@ -20,6 +20,7 @@ jobs:
       - run: go vet ./...
       - uses: golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8
       - run: go test -race -coverprofile=coverage.out ./...
+        shell: bash
       - name: Safety layer must stay at 100% coverage
         shell: bash
         run: |

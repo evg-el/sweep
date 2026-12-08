@@ -3,8 +3,12 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/evg-el/sweep/internal/category"
 )
 
 func run(args ...string) (int, string, string) {
@@ -27,9 +31,21 @@ func TestUsageErrors(t *testing.T) {
 }
 
 func TestApplyWithoutYesNeedsConfirmation(t *testing.T) {
-	code, _, stderr := run("clean", "--ids", "user-temp", "--apply") // stdin is empty: no consent
-	if code != exitUsage || !strings.Contains(stderr, "cancelled") {
+	root := t.TempDir()
+	keep := filepath.Join(root, "keep.bin")
+	if err := os.WriteFile(keep, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	category.Register(category.Category{
+		ID: "test-consent", Group: "system", Title: "Test", Description: "Test-only category.",
+		Level: category.Safe, Roots: func() []string { return []string{root} },
+	})
+	code, _, stderr := run("clean", "--ids", "test-consent", "--apply") // stdin is empty: no consent
+	if code != exitUsage || !strings.Contains(stderr, "cancelled") || !strings.Contains(stderr, "Permanently remove") {
 		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatal("file removed without consent")
 	}
 }
 

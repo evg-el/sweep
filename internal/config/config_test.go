@@ -29,15 +29,16 @@ func TestMissingFileIsDefaults(t *testing.T) {
 
 func TestLoad(t *testing.T) {
 	home, _ := os.UserHomeDir()
+	apps := filepath.Join(t.TempDir(), "apps") + string(filepath.Separator)
 	c, err := load(t, `
-project_roots = ["~/code", "/srv/apps/"]
+project_roots = ["~/code", '`+apps+`']
 temp_min_age_hours = 48
 extra_deny = ["~"]
 `)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.ProjectRoots[0] != filepath.Join(home, "code") || c.ProjectRoots[1] != filepath.Clean("/srv/apps") ||
+	if c.ProjectRoots[0] != filepath.Join(home, "code") || c.ProjectRoots[1] != filepath.Clean(apps) ||
 		c.ExtraDeny[0] != home || c.TempMinAgeHours != 48 || c.NodeModulesMinAgeDays != 30 {
 		t.Fatalf("%+v", c)
 	}

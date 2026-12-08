@@ -216,7 +216,7 @@ func cleanCmd(stdin io.Reader, stdout io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "clean",
 		Short: "Remove selected categories (dry run unless --apply)",
-		RunE: func(*cobra.Command, []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			if len(ids) == 0 {
 				return exitError{exitUsage, "--ids is required; there is no clean-everything option"}
 			}
@@ -230,7 +230,7 @@ func cleanCmd(stdin io.Reader, stdout io.Writer) *cobra.Command {
 				for _, e := range preview.Categories {
 					total += e.Bytes
 				}
-				fmt.Fprintf(os.Stderr, "Permanently remove %s from %s? [y/N] ", human(total), strings.Join(ids, ", "))
+				fmt.Fprintf(cmd.ErrOrStderr(), "Permanently remove %s from %s? [y/N] ", human(total), strings.Join(ids, ", "))
 				line, _ := bufio.NewReader(stdin).ReadString('\n')
 				if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
 					return exitError{exitUsage, "cancelled"}

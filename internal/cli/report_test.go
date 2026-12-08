@@ -40,7 +40,7 @@ func fakeSizes(root string) (map[string]int64, int64) {
 }
 
 func TestBuildTreeMergesSmallFolders(t *testing.T) {
-	root := "/r"
+	root := filepath.FromSlash("/r")
 	sizes, total := fakeSizes(root)
 	tree := buildTree(root, total, sizes, 10_000) // 0.1% of drive = 10 bytes
 	if len(tree.Kids) != 2 || tree.Kids[0].Name != "big" || tree.Kids[1].Kind != "other" || tree.Kids[1].Bytes != 200 {
@@ -55,7 +55,7 @@ func TestBuildTreeMergesSmallFolders(t *testing.T) {
 }
 
 func TestReportIsOfflineAndEscaped(t *testing.T) {
-	root := "/r"
+	root := filepath.FromSlash("/r")
 	sizes, total := fakeSizes(root)
 	sizes[filepath.Join(root, "</script><img src=x>")] = 50
 	var buf bytes.Buffer
@@ -99,7 +99,7 @@ func TestTreeAndBar(t *testing.T) {
 	if bar(0, 100) != "" || bar(1, 0) != "" || bar(1, 1_000_000) != "▏" || bar(100, 100) != strings.Repeat("█", barCells) {
 		t.Fatal("bar")
 	}
-	root := "/r"
+	root := filepath.FromSlash("/r")
 	sizes, total := fakeSizes(root)
 	var buf bytes.Buffer
 	renderTree(&buf, root, total, sizes)
