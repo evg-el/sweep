@@ -23,7 +23,7 @@ Also download `checksums.txt`, `checksums.txt.sig` and `checksums.txt.pem`.
 
 ```bash
 cosign verify-blob checksums.txt --signature checksums.txt.sig --certificate checksums.txt.pem \
-  --certificate-identity-regexp 'https://github.com/.+/sweep/.github/workflows/release.yml@refs/tags/v.+' \
+  --certificate-identity-regexp 'https://github.com/.+/sweep/.github/workflows/release.yml@refs/(tags/v.+|heads/main)' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
@@ -110,7 +110,7 @@ Audit log: `~/Library/Logs/Sweep/` on macOS, `%LOCALAPPDATA%\Sweep\logs\` on Win
 
 ## Release
 
-Push a `v*` tag; `.github/workflows/release.yml` runs GoReleaser, which builds the archives, writes an SPDX SBOM per archive (Syft) and signs `checksums.txt` with cosign keyless. Local dry run: `goreleaser release --snapshot --clean --skip=sign`.
+Push a `v*` tag (if the push does not start the workflow: `gh workflow run release.yml -f tag=v<version>`); `.github/workflows/release.yml` runs GoReleaser, which builds the archives, writes an SPDX SBOM per archive (Syft) and signs `checksums.txt` with cosign keyless. Local dry run: `goreleaser release --snapshot --clean --skip=sign`.
 
 The full design is in [SPEC.md](SPEC.md).
 
