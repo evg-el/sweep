@@ -11,7 +11,7 @@ import (
 	"sort"
 	"testing"
 
-	"sweep/internal/safety"
+	"github.com/evg-el/sweep/internal/safety"
 )
 
 func write(t *testing.T, path, body string) {

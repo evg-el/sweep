@@ -15,7 +15,7 @@ builds:
         goarch: arm64
     flags: [-trimpath]
     ldflags:
-      - -s -w -X sweep/internal/cli.Version={{.Version}} -X sweep/internal/cli.Commit={{.ShortCommit}} -X sweep/internal/cli.Date={{.Date}}
+      - -s -w -X github.com/evg-el/sweep/internal/cli.Version={{.Version}} -X github.com/evg-el/sweep/internal/cli.Commit={{.ShortCommit}} -X github.com/evg-el/sweep/internal/cli.Date={{.Date}}
     mod_timestamp: "{{ .CommitTimestamp }}"
 
 archives:

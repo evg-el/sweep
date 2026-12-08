@@ -12,7 +12,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"sweep/internal/platform"
+	"github.com/evg-el/sweep/internal/platform"
 )
 
 func localAppData(parts ...string) string {

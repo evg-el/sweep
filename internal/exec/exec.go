@@ -8,8 +8,8 @@ import (
 	osexec "os/exec"
 	"path/filepath"
 
-	"sweep/internal/audit"
-	"sweep/internal/safety"
+	"github.com/evg-el/sweep/internal/audit"
+	"github.com/evg-el/sweep/internal/safety"
 )
 
 // Result is what a walk found or removed.

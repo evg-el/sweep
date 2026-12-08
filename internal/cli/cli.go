@@ -16,10 +16,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"sweep/internal/audit"
-	"sweep/internal/category"
-	"sweep/internal/config"
-	"sweep/internal/platform"
+	"github.com/evg-el/sweep/internal/audit"
+	"github.com/evg-el/sweep/internal/category"
+	"github.com/evg-el/sweep/internal/config"
+	"github.com/evg-el/sweep/internal/platform"
 )
 
 // Set by -ldflags at release time.

@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"sweep/internal/config"
-	sweepexec "sweep/internal/exec"
-	"sweep/internal/platform"
+	"github.com/evg-el/sweep/internal/config"
+	sweepexec "github.com/evg-el/sweep/internal/exec"
+	"github.com/evg-el/sweep/internal/platform"
 )
 
 const day = 24 * time.Hour

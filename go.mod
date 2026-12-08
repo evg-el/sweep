@@ -1,4 +1,4 @@
-module sweep
+module github.com/evg-el/sweep
 
 go 1.27.4
 

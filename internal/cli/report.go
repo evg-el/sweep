@@ -13,7 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"sweep/internal/platform"
+	"github.com/evg-el/sweep/internal/platform"
 )
 
 //go:embed report.html

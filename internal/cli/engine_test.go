@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"sweep/internal/category"
-	"sweep/internal/exec"
-	"sweep/internal/safety"
+	"github.com/evg-el/sweep/internal/category"
+	"github.com/evg-el/sweep/internal/exec"
+	"github.com/evg-el/sweep/internal/safety"
 )
 
 func fakeCat(roots ...string) category.Category {

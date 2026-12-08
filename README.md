@@ -56,7 +56,7 @@ Admin-only categories (Windows Update cache, WER reports, Windows temp) need a t
 **From source** (Go 1.27 or newer):
 
 ```bash
-git clone <this repository> && cd sweep && go build -o sweep ./cmd/sweep
+git clone https://github.com/evg-el/sweep.git && cd sweep && go build -o sweep ./cmd/sweep
 ```
 
 ## Use

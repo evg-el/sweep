@@ -13,9 +13,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"sweep/internal/category"
-	"sweep/internal/knowledge"
-	"sweep/internal/platform"
+	"github.com/evg-el/sweep/internal/category"
+	"github.com/evg-el/sweep/internal/knowledge"
+	"github.com/evg-el/sweep/internal/platform"
 )
 
 // Folder is one row of `sweep top` and of scan's top_paths, explained by the knowledge base.

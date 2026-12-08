@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"sweep/internal/knowledge"
+	"github.com/evg-el/sweep/internal/knowledge"
 )
 
 const barCells = 30 // a full bar is all used space on the drive

@@ -6,12 +6,12 @@ import (
 	"os"
 	"strings"
 
-	"sweep/internal/audit"
-	"sweep/internal/category"
-	"sweep/internal/config"
-	"sweep/internal/exec"
-	"sweep/internal/platform"
-	"sweep/internal/safety"
+	"github.com/evg-el/sweep/internal/audit"
+	"github.com/evg-el/sweep/internal/category"
+	"github.com/evg-el/sweep/internal/config"
+	"github.com/evg-el/sweep/internal/exec"
+	"github.com/evg-el/sweep/internal/platform"
+	"github.com/evg-el/sweep/internal/safety"
 )
 
 // Entry is one category in scan and clean JSON output. Changing it requires bumping schemaVersion.

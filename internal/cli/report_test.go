@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"sweep/internal/category"
-	"sweep/internal/knowledge"
+	"github.com/evg-el/sweep/internal/category"
+	"github.com/evg-el/sweep/internal/knowledge"
 )
 
 func TestKnowledgeCategoriesExist(t *testing.T) {

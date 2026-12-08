@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"sweep/internal/cli"
+	"github.com/evg-el/sweep/internal/cli"
 )
 
 func main() {
